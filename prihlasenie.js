@@ -1,11 +1,12 @@
 const prihlasenieForm = document.getElementById("prihlasenieForm");
 const vysledokEl = document.getElementById("vysledok");
 
-function zobrazStavPrihlasenia() {
-  const ulozeny = sessionStorage.getItem("prihlasenyPouzivatel");
-  if (!ulozeny) return;
+// Prihlaseneho pouzivatela zistime zo servera (HttpOnly cookie), nie zo sessionStorage
+async function zobrazStavPrihlasenia() {
+  const odpoved = await fetch("/api/me");
+  if (!odpoved.ok) return;
 
-  const pouzivatel = JSON.parse(ulozeny);
+  const { pouzivatel } = await odpoved.json();
   vysledokEl.innerHTML = "";
 
   const info = document.createElement("p");
@@ -14,9 +15,10 @@ function zobrazStavPrihlasenia() {
 
   const odhlasitBtn = document.createElement("button");
   odhlasitBtn.textContent = "Odhlasit sa";
-  odhlasitBtn.onclick = () => {
-    sessionStorage.removeItem("prihlasenyPouzivatel");
+  odhlasitBtn.onclick = async () => {
+    await fetch("/api/odhlasenie", { method: "POST" });
     vysledokEl.innerHTML = "<p>Boli ste odhlaseny.</p>";
+    inicializujStav(); // obnovi stav v topbare (funkcia z app.js)
   };
 
   vysledokEl.appendChild(info);
@@ -44,9 +46,10 @@ prihlasenieForm.addEventListener("submit", async event => {
     return;
   }
 
-  sessionStorage.setItem("prihlasenyPouzivatel", JSON.stringify(data.pouzivatel));
+  
   prihlasenieForm.reset();
   zobrazStavPrihlasenia();
+  inicializujStav(); // obnovi stav v topbare (funkcia z app.js)
 });
 
 zobrazStavPrihlasenia();
