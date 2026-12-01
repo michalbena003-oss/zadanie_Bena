@@ -105,11 +105,13 @@ function nacitajKnihy() {
             tlacidlo.hidden = false;
             cenaBtn.hidden = false;
             upravitBtn.hidden = false;
+            pozicatBtn.hidden = false;
           };
 
           tlacidlo.hidden = true;
           cenaBtn.hidden = true;
           upravitBtn.hidden = true;
+          pozicatBtn.hidden = true;
           bunka.append(ulozitBtn, zrusitBtn);
           vstupy[0].focus();
 
@@ -141,6 +143,22 @@ function nacitajKnihy() {
         zoznam.appendChild(riadok);
         bunka.appendChild(cenaBtn);
         bunka.appendChild(upravitBtn);
+
+        const pozicatBtn = document.createElement("button");
+        pozicatBtn.textContent = "Pozicat";
+        pozicatBtn.onclick = () => {
+          fetch("/api/vypozicky", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kniha_id: kniha.id })
+          })
+            .then(async res => {
+              const msg = await res.text();
+              alert(msg);
+              if (res.ok) nacitajKnihy();
+            });
+        };
+        bunka.appendChild(pozicatBtn);
       });
     });
 }
@@ -177,13 +195,14 @@ document.getElementById("resetFilterBtn").addEventListener("click", () => {
   nacitajKnihy();
 });
 
-function zobrazPrihlasenehoPouzivatela() {
+
+async function zobrazPrihlasenehoPouzivatela() {
   const infoEl = document.getElementById("prihlasenyInfo");
-  const ulozeny = sessionStorage.getItem("prihlasenyPouzivatel");
+  const odpoved = await fetch("/api/me");
   infoEl.innerHTML = "";
 
-  if (ulozeny) {
-    const pouzivatel = JSON.parse(ulozeny);
+  if (odpoved.ok) {
+    const { pouzivatel } = await odpoved.json();
     infoEl.textContent = `Prihlaseny pouzivatel: ${pouzivatel.meno} (${pouzivatel.email})`;
   } else {
     infoEl.append("Nie ste prihlaseny. ");

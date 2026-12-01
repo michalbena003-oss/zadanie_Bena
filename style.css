@@ -1,6 +1,28 @@
 body{
     margin: 0;
 }
+body.dark-mode {
+    background-color: #1e293b;
+    color: #f8fafc;
+}
+body.dark-mode table {
+    border-color: #475569;
+}
+
+body.dark-mode main {
+    background-image: none;
+}
+body.dark-mode .lightmod h1,
+body.dark-mode .lightmod p,
+body.dark-mode .lightmod label {
+    color: #f8fafc;
+}
+#stavPrihlasenia {
+    font-family: Arial, Helvetica, sans-serif;
+}
+#stavPrihlasenia a {
+    color: inherit;
+}
 div.hlavny{
     display: flex;
     flex-direction: row;
