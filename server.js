@@ -1,22 +1,62 @@
+require("dotenv").config();
+
 const express = require("express");
 const mysql = require("mysql2");
 const bcrypt = require("bcryptjs");
 const app = express();
 
+const nodeEnv = process.env.NODE_ENV || "development";
+const isProduction = nodeEnv === "production";
+const corsOrigin = (process.env.CORS_ORIGIN || "").replace(/\/$/, "");
+
 app.use(express.json());
 const cookieParser = require("cookie-parser");
 app.use(cookieParser());
+app.use((req, res, next) => {
+    const origin = req.get("Origin");
+    if (origin && origin === corsOrigin) {
+        res.setHeader("Access-Control-Allow-Origin", corsOrigin);
+        res.setHeader("Access-Control-Allow-Credentials", "true");
+        res.setHeader("Vary", "Origin");
+        if (req.method === "OPTIONS") {
+            res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+            res.setHeader("Access-Control-Allow-Headers", req.get("Access-Control-Request-Headers") || "Content-Type");
+            return res.sendStatus(204);
+        }
+    } else if (req.method === "OPTIONS") {
+        return res.sendStatus(204);
+    }
+    next();
+});
 app.use(express.static(__dirname));
 
 const db = mysql.createConnection({
-    host: "localhost", user: "root",
-    password: "", database: "kniznica_db",
-    dateStrings: ["DATE"], 
+    host: process.env.MYSQL_HOST,
+    port: Number(process.env.MYSQL_PORT || 3306),
+    user: process.env.MYSQL_USER,
+    password: process.env.MYSQL_PASSWORD,
+    database: process.env.MYSQL_DATABASE,
+    dateStrings: ["DATE"],
 });
 
+function handleServerError(res, error, developmentMessage = "Chyba SQL") {
+    console.error(error);
+    return res.status(500).send(isProduction ? "Interná chyba servera" : developmentMessage);
+}
+
 db.connect(error => {
-    if(error) console.log("Chyba databazy:", error);
+    if (error) console.error("Chyba databazy:", error);
     else console.log("Databaza pripojena");
+});
+
+app.get("/health", (req, res) => {
+    db.query("SELECT 1", error => {
+        if (error) {
+            console.error("Kontrola databazy zlyhala:", error);
+            return res.status(503).json({ status: "error", database: "disconnected" });
+        }
+        res.status(200).json({ status: "ok", database: "connected" });
+    });
 });
 
 app.get("/api/knihy", (req,res) => {
@@ -39,7 +79,7 @@ app.get("/api/knihy", (req,res) => {
     sql += ` ORDER BY ${stlpec} ${smer}`;
 
     db.query(sql, parametre, (error, knihy) => {
-        if(error) return res.status(500).send("Chyba SQL");
+        if(error) return handleServerError(res, error);
         res.json(knihy);
     });
 });
@@ -48,14 +88,14 @@ app.post("/api/knihy", (req,res) => {
     const { nazov, autor, rok, cena } = req.body;
     db.query("INSERT INTO knihy (nazov,autor,rok,cena) VALUES (?,?,?,?)",
         [nazov, autor, rok, cena], error => {
-            if (error) return res.status(500).send("Chyba SQL");
+            if (error) return handleServerError(res, error);
             res.send("Kniha pridana");
         });
 });
 
 app.delete("/api/knihy/:id", (req,res) => {
     db.query("DELETE FROM knihy WHERE id = ?", [req.params.id], error =>{
-        if(error) return res.status(500).send("Chyba SQL");
+        if(error) return handleServerError(res, error);
         res.send("Kniha vymazana");
     });
 });
@@ -71,7 +111,7 @@ app.patch("/api/knihy/:id/cena", (req,res) => {
         return res.status(400).send("Neplatna cena");
     const sql = "UPDATE knihy SET cena = cena + ? WHERE id = ?";
     db.query(sql, [zmena, req.params.id], (error, vysledok) => {
-        if (error) return res.status(500).send("Chyba SQL");
+        if (error) return handleServerError(res, error);
         if (!vysledok.affectedRows) return res.sendStatus(404);
         res.send("Cena zmenena");
     });
@@ -84,7 +124,7 @@ app.put("/api/knihy/:id", (req,res) => {
 
     const sql = "UPDATE knihy SET nazov = ?, autor = ?, rok = ? WHERE id = ?";
     db.query(sql, [nazov, autor, rok, req.params.id], (error, vysledok) => {
-        if (error) return res.status(500).send("Chyba SQL");
+        if (error) return handleServerError(res, error);
         if (!vysledok.affectedRows) return res.sendStatus(404);
         res.send("Kniha upravena");
     });
@@ -94,7 +134,7 @@ app.put("/api/knihy/:id", (req,res) => {
 app.get("/api/pouzivatelia", (req, res) => {
     const sql = "SELECT id, meno, email FROM pouzivatelia ORDER BY id ASC";
     db.query(sql, (error, pouzivatelia) => {
-        if (error) return res.status(500).send("Chyba SQL");
+        if (error) return handleServerError(res, error);
         res.json(pouzivatelia);
     });
 });
@@ -118,12 +158,12 @@ app.post("/api/pouzivatelia", async (req, res) => {
                 if (error.code === "ER_DUP_ENTRY") {
                     return res.status(409).send("Pouzivatel s tymto e-mailom uz existuje");
                 }
-                return res.status(500).send("Chyba SQL");
+                return handleServerError(res, error);
             }
             res.status(201).send("Pouzivatel bol uspesne zaregistrovany");
         });
     } catch (err) {
-        res.status(500).send("Chyba pri spracovani hesla");
+        handleServerError(res, err, "Chyba pri spracovani hesla");
     }
 });
 
@@ -131,7 +171,7 @@ app.post("/api/pouzivatelia", async (req, res) => {
 app.delete("/api/pouzivatelia/:id", (req, res) => {
     const sql = "DELETE FROM pouzivatelia WHERE id = ?";
     db.query(sql, [req.params.id], (error, vysledok) => {
-        if (error) return res.status(500).send("Chyba SQL");
+        if (error) return handleServerError(res, error);
         if (!vysledok.affectedRows) return res.sendStatus(404);
         res.send("Pouzivatel vymazany");
     });
@@ -147,7 +187,12 @@ app.post("/api/prihlasenie", (req, res) => {
 
     const sql = "SELECT * FROM pouzivatelia WHERE email = ?";
     db.query(sql, [email.trim()], async (error, vysledok) => {
-        if (error) return res.status(500).json({ sprava: "Chyba SQL" });
+        if (error) {
+            console.error(error);
+            return res.status(500).json({
+                sprava: isProduction ? "Interná chyba servera" : "Chyba SQL"
+            });
+        }
 
         // Ak e-mail v databaze neexistuje
         if (vysledok.length === 0) {
@@ -187,7 +232,8 @@ app.get("/api/me", (req, res) => {
 
     const sql = "SELECT id, meno, email FROM pouzivatelia WHERE id = ?";
     db.query(sql, [userId], (error, vysledok) => {
-        if (error || vysledok.length === 0) {
+        if (error) return handleServerError(res, error);
+        if (vysledok.length === 0) {
             return res.status(401).json({ prihlaseny: false });
         }
         res.json({ prihlaseny: true, pouzivatel: vysledok[0] });
@@ -211,14 +257,14 @@ app.post("/api/vypozicky", (req, res) => {
     // Najprv znizime pocet kusov, ak je kniha na sklade
     const sqlUpdate = "UPDATE knihy SET pocet_kusov = pocet_kusov - 1 WHERE id = ? AND pocet_kusov > 0";
     db.query(sqlUpdate, [knihaId], (err, vysledok) => {
-        if (err) return res.status(500).send("Chyba SQL");
+        if (err) return handleServerError(res, err);
         if (vysledok.affectedRows === 0) {
             return res.status(400).send("Kniha nie je na sklade");
         }
 
         const sqlInsert = "INSERT INTO vypozicky (pouzivatel_id, kniha_id, datum_vypozicky) VALUES (?, ?, CURDATE())";
         db.query(sqlInsert, [userId, knihaId], error => {
-            if (error) return res.status(500).send("Chyba pri zapise vypozicky");
+            if (error) return handleServerError(res, error, "Chyba pri zapise vypozicky");
             res.status(201).send("Kniha bola uspesne pozicana");
         });
     });
@@ -231,13 +277,16 @@ app.patch("/api/vypozicky/:id/vratit", (req, res) => {
 
     const sqlSelect = "SELECT kniha_id FROM vypozicky WHERE id = ? AND pouzivatel_id = ? AND vratena = FALSE";
     db.query(sqlSelect, [req.params.id, userId], (err, riadky) => {
-        if (err || riadky.length === 0) return res.status(404).send("Aktivna vypozicka neexistuje");
+        if (err) return handleServerError(res, err);
+        if (riadky.length === 0) return res.status(404).send("Aktivna vypozicka neexistuje");
 
         const knihaId = riadky[0].kniha_id;
         db.query("UPDATE vypozicky SET vratena = TRUE WHERE id = ?", [req.params.id], error => {
-            if (error) return res.status(500).send("Chyba SQL");
-            db.query("UPDATE knihy SET pocet_kusov = pocet_kusov + 1 WHERE id = ?", [knihaId]);
-            res.send("Kniha vratena");
+            if (error) return handleServerError(res, error);
+            db.query("UPDATE knihy SET pocet_kusov = pocet_kusov + 1 WHERE id = ?", [knihaId], updateError => {
+                if (updateError) return handleServerError(res, updateError);
+                res.send("Kniha vratena");
+            });
         });
     });
 });
@@ -249,7 +298,7 @@ app.delete("/api/vypozicky/vratene", (req, res) => {
 
     const sql = "DELETE FROM vypozicky WHERE pouzivatel_id = ? AND vratena = TRUE";
     db.query(sql, [userId], (error, vysledok) => {
-        if (error) return res.status(500).send("Chyba SQL");
+        if (error) return handleServerError(res, error);
         res.send(`Pocet vymazanych zaznamov: ${vysledok.affectedRows}`);
     });
 });
@@ -307,9 +356,10 @@ app.get("/api/vystupy/:typ", (req, res) => {
     }
 
     db.query(sql, parametre, (error, riadky) => {
-        if (error) return res.status(500).send("Chyba SQL: " + error.message);
+        if (error) return handleServerError(res, error, `Chyba SQL: ${error.message}`);
         res.json(riadky);
     });
 });
 
-app.listen(3000, () => console.log("http://localhost:3000"));
+const port = Number(process.env.PORT) || 3000;
+app.listen(port, () => console.log(`http://localhost:${port} (${nodeEnv})`));
